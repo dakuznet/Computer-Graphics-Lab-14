@@ -5,6 +5,7 @@ import numpy as np
 import glfw
 from OpenGL.GL import *
 import lights
+import shading
 
 # шейдеры
 vert_src = """
@@ -26,27 +27,17 @@ void main() {
 }
 """
 
-frag_src = "#version 330 core\n" + lights.LIGHTS_GLSL + """
+frag_src = """#version 330 core
 in vec3 vNormal;
 in vec2 vUV;
 in vec3 vWorld;
 uniform sampler2D tex;
 out vec4 color;
+""" + lights.LIGHTS_GLSL + shading.SHADING_GLSL + """
 void main() {
     vec3 N = normalize(vNormal);
     vec3 base = texture(tex, vUV).rgb;
-
-    vec3 result = 0.12 * base;              // фоновый свет
-    for (int i = 0; i < LIGHT_COUNT; i++) {
-        vec3 L, E;                          // направление на источник и его свет
-        getLight(i, vWorld, L, E);          // считается в lights.py
-
-        // ═══ ВРЕМЕННАЯ ЗАГЛУШКА МОДЕЛИ ОСВЕЩЕНИЯ ═══
-        // ЗОНА СОКОМАНДНИКА: вместо этой строки встают Phong / Toon / своя модель.
-        // Источники уже учтены: L и E готовы для каждого из трёх.
-        result += base * E * max(dot(N, L), 0.0);
-    }
-    color = vec4(result, 1.0);
+    color = vec4(applyLighting(N, vWorld, base), 1.0);
 }
 """
 
@@ -55,21 +46,24 @@ def make_program(v_src, f_src):
     vs = glCreateShader(GL_VERTEX_SHADER)
     glShaderSource(vs, v_src)
     glCompileShader(vs)
+    log = glGetShaderInfoLog(vs)
     if not glGetShaderiv(vs, GL_COMPILE_STATUS):
-        print(glGetShaderInfoLog(vs).decode())
+        raise RuntimeError(log.decode() if isinstance(log, bytes) else log)
 
     fs = glCreateShader(GL_FRAGMENT_SHADER)
     glShaderSource(fs, f_src)
     glCompileShader(fs)
+    log = glGetShaderInfoLog(fs)
     if not glGetShaderiv(fs, GL_COMPILE_STATUS):
-        print(glGetShaderInfoLog(fs).decode())
+        raise RuntimeError(log.decode() if isinstance(log, bytes) else log)
 
     prog = glCreateProgram()
     glAttachShader(prog, vs)
     glAttachShader(prog, fs)
     glLinkProgram(prog)
+    log = glGetProgramInfoLog(prog)
     if not glGetProgramiv(prog, GL_LINK_STATUS):
-        print(glGetProgramInfoLog(prog).decode())
+        raise RuntimeError(log.decode() if isinstance(log, bytes) else log)
     return prog
 
 # матрицы
@@ -258,6 +252,13 @@ def main():
     view = (move(0, 0, -DIST) @ rot_x(math.radians(PITCH))
             @ rot_y(math.radians(YAW)) @ move(-CENTER[0], -CENTER[1], -CENTER[2]))
 
+    cam = np.linalg.inv(view)[:3, 3]
+    camera_pos = (float(cam[0]), float(cam[1]), float(cam[2]))
+
+    print("Модели освещения:")
+    for name, mat in zip(scene_files, shading.MATERIALS):
+        print(f"  {name}: {mat['name']}")
+
     glfw.set_window_title(win, f"Lab 14: {len(objects)} объектов")
 
     while not glfw.window_should_close(win):
@@ -279,6 +280,7 @@ def main():
             pos, s, ang = placements[i]
             model = move(*pos) @ rot_y(math.radians(ang)) @ scale(s)
             set_matrix(prog, "model", model)
+            shading.send(prog, shading.MATERIALS[i], camera_pos)
             glBindTexture(GL_TEXTURE_2D, textures[i])
             glBindVertexArray(vao)
             glDrawArrays(GL_TRIANGLES, 0, cnt)
@@ -287,4 +289,5 @@ def main():
 
     glfw.terminate()
 
-main()
+if __name__ == "__main__":
+    main()

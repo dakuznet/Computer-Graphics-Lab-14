@@ -4,6 +4,7 @@ import os
 import numpy as np
 import glfw
 from OpenGL.GL import *
+import lights
 
 # шейдеры
 vert_src = """
@@ -25,8 +26,7 @@ void main() {
 }
 """
 
-frag_src = """
-#version 330 core
+frag_src = "#version 330 core\n" + lights.LIGHTS_GLSL + """
 in vec3 vNormal;
 in vec2 vUV;
 in vec3 vWorld;
@@ -36,13 +36,17 @@ void main() {
     vec3 N = normalize(vNormal);
     vec3 base = texture(tex, vUV).rgb;
 
-    // ═══ ВРЕМЕННАЯ ЗАГЛУШКА ОСВЕЩЕНИЯ ═══
-    // ЗОНА СОКОМАНДНИКОВ: сюда встают Phong / Toon / своя модель
-    // и три источника (точечный, направленный, прожектор).
-    // vNormal и vWorld уже готовы для расчётов.
-    vec3 L = normalize(vec3(0.35, 1.0, 0.5));
-    float diff = max(dot(N, L), 0.0);
-    color = vec4(base * (0.28 + 0.72 * diff), 1.0);
+    vec3 result = 0.12 * base;              // фоновый свет
+    for (int i = 0; i < LIGHT_COUNT; i++) {
+        vec3 L, E;                          // направление на источник и его свет
+        getLight(i, vWorld, L, E);          // считается в lights.py
+
+        // ═══ ВРЕМЕННАЯ ЗАГЛУШКА МОДЕЛИ ОСВЕЩЕНИЯ ═══
+        // ЗОНА СОКОМАНДНИКА: вместо этой строки встают Phong / Toon / своя модель.
+        // Источники уже учтены: L и E готовы для каждого из трёх.
+        result += base * E * max(dot(N, L), 0.0);
+    }
+    color = vec4(result, 1.0);
 }
 """
 
@@ -258,6 +262,7 @@ def main():
 
     while not glfw.window_should_close(win):
         glfw.poll_events()
+        lights.update(win)
         w, h = glfw.get_framebuffer_size(win)
         glViewport(0, 0, w, h)
         vp = perspective(50, w / max(h, 1)) @ view
@@ -265,6 +270,7 @@ def main():
 
         glUseProgram(prog)
         set_matrix(prog, "vp", vp)
+        lights.send(prog)
         glUniform1i(glGetUniformLocation(prog, "tex"), 0)
         glActiveTexture(GL_TEXTURE0)
 
